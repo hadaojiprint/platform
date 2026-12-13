@@ -61,15 +61,14 @@ html{scroll-padding-top:4.1rem}
 .quest-meter>span{display:block;width:100%;height:100%;background:var(--coin);transform:scaleX(var(--quest-progress,0));transform-origin:left center}
 @media(max-width:480px){.quest-map .wrap{width:calc(100% - 1rem);gap:.3rem;padding-block:.3rem}.quest-map-label{display:none}.quest-map a{min-height:32px;gap:.2rem}}
 @media(min-width:761px){.quest-map .wrap{padding-block:.47rem}.quest-map a{min-height:34px}}
-.quest-motion [data-quest-card]{transform:translate3d(0,var(--quest-lift,0px),0);transition:box-shadow .25s ease}
-.quest-motion [data-quest-card].quest-near{box-shadow:5px 6px 0 var(--frame)}
-.quest-motion [data-quest-card]:focus-within{transform:none}
-.quest-motion .quest-arrived{animation:quest-land .48s cubic-bezier(.2,.75,.25,1) both}
-@keyframes quest-land{0%{scale:.98;opacity:.91}64%{scale:1.009;opacity:1}100%{scale:1;opacity:1}}
-.quest-motion .step.quest-arrived .num{animation:quest-coin .55s ease-out both}
-@keyframes quest-coin{0%,100%{transform:translateY(0)}38%{transform:translateY(-6px) rotate(-5deg)}68%{transform:translateY(1px)}}
-.quest-motion .price-crayon{transform:translateY(var(--doodle-lift,0px)) rotate(var(--doodle-tilt,0deg));transform-origin:center}
-@media(prefers-reduced-motion:reduce){.quest-motion [data-quest-card],.quest-motion .price-crayon{transform:none!important;transition:none!important;animation:none!important}.quest-motion .step .num{animation:none!important}}
+
+/* Smoothed scroll tracking: compositor transforms only; no animated shadows or opacity. */
+.quest-motion [data-quest-card]{transform:translate3d(0,var(--quest-lift,0px),0);will-change:transform}
+.quest-motion .price-crayon{transform:translate3d(0,calc(var(--quest-lift,0px) * -.6),0) rotate(var(--doodle-tilt,0deg));transform-origin:center;will-change:transform}
+.quest-motion .step.quest-arrived .num{animation:quest-coin .48s cubic-bezier(.22,.7,.25,1) both}
+@keyframes quest-coin{0%,100%{transform:translate3d(0,0,0)}40%{transform:translate3d(0,-5px,0)}}
+.quest-meter>span{will-change:transform}
+@media(prefers-reduced-motion:reduce){.quest-motion [data-quest-card],.quest-motion .price-crayon{transform:none!important;will-change:auto!important;animation:none!important}.quest-motion .step .num{animation:none!important}}
 
 </style>
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-4KWF3PDPEV"></script>
@@ -192,6 +191,7 @@ html{scroll-padding-top:4.1rem}
 })();
 </script>
 
+
 <script>
 (function(){
  const root=document.documentElement;
@@ -199,50 +199,72 @@ html{scroll-padding-top:4.1rem}
  if(!map)return;
  const links=Array.from(map.querySelectorAll('a'));
  const targets=links.map(a=>document.querySelector(a.getAttribute('href')));
- const cards=Array.from(document.querySelectorAll('.guides .spritecard,.price-grid .card,.steps .step,.guide-inline,.scene figure'));
  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
- const states=new WeakMap();
- cards.forEach((el,i)=>{el.setAttribute('data-quest-card','');states.set(el,{offset:0,arrived:false,index:i});});
+ const cards=Array.from(document.querySelectorAll('.guides .spritecard,.price-grid .card,.steps .step,.guide-inline,.scene figure')).map(el=>({el,y:0,top:0,height:0,arrived:false}));
+ cards.forEach(st=>st.el.setAttribute('data-quest-card',''));
  root.classList.add('quest-motion');
- let active=-1,scheduled=false;
- function refresh(){
-   scheduled=false;
-   const vh=window.innerHeight||root.clientHeight;
-   const max=Math.max(1,root.scrollHeight-vh);
-   map.style.setProperty('--quest-progress',String(Math.min(1,Math.max(0,window.scrollY/max))));
-   let stage=0;
-   targets.forEach((el,i)=>{if(el&&el.getBoundingClientRect().top<vh*.43)stage=i;});
-   if(window.scrollY>=max-4)stage=links.length-1;
-   if(stage!==active){
-     links.forEach((a,i)=>{a.classList.toggle('is-passed',i<stage);if(i===stage)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');});
-     active=stage;
+ let stagePositions=[],stage=-1,lastProgress=-1,vh=0,max=1,dirty=true,raf=0,prevTime=0;
+ const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
+ function measure(y){
+   // Read geometry in one batch, only when document layout changes.
+   vh=window.innerHeight||root.clientHeight;
+   max=Math.max(1,root.scrollHeight-vh);
+   stagePositions=targets.map(el=>el?el.getBoundingClientRect().top+y:Infinity);
+   cards.forEach(st=>{const b=st.el.getBoundingClientRect();st.top=b.top+y-(reduced.matches?0:st.y);st.height=b.height;});
+   dirty=false;
+ }
+ function schedule(){
+   if(!raf){prevTime=0;raf=requestAnimationFrame(tick);}
+ }
+ function layoutChanged(){dirty=true;schedule();}
+ function tick(now){
+   raf=0;
+   const y=window.scrollY;
+   if(dirty)measure(y);
+   const dt=prevTime?clamp(now-prevTime,1,50):16.7;
+   prevTime=now;
+   const ease=1-Math.exp(-dt/85);
+   let unsettled=false;
+   const motion=!reduced.matches;
+   const progress=clamp(y/max,0,1);
+   if(Math.abs(progress-lastProgress)>.0001){map.style.setProperty('--quest-progress',progress.toFixed(5));lastProgress=progress;}
+   let next=0;
+   stagePositions.forEach((top,i)=>{if(top-y<vh*.43)next=i;});
+   if(y>=max-4)next=links.length-1;
+   if(stage!==next){
+     links.forEach((a,i)=>{a.classList.toggle('is-passed',i<next);if(i===next)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');});
+     stage=next;
    }
-   // Modest motion linked directly to the scroll position; never hide readable content.
-   cards.forEach(el=>{
-     const st=states.get(el),r=el.getBoundingClientRect(),center=r.top-st.offset+r.height/2;
-     const near=r.top<vh*.92&&r.bottom>0;
-     const motion=!reduced.matches;
-     const amount=motion&&near?Math.max(-8,Math.min(10,(center-vh*.55)*.032)):0;
-     el.style.setProperty('--quest-lift',amount.toFixed(2)+'px');
-     st.offset=amount;
-     el.classList.toggle('quest-near',near&&motion);
-     if(motion&&near&&!st.arrived){
-       st.arrived=true;el.classList.add('quest-arrived');
-       el.addEventListener('animationend',e=>{if(e.target===el)el.classList.remove('quest-arrived');},{once:true});
+   cards.forEach(st=>{
+     const top=st.top-y,bottom=top+st.height;
+     const near=top<vh+150&&bottom>-150;
+     const desired=motion&&near?clamp(12*(top+st.height/2-vh*.5)/(vh*.5),-12,12):0;
+     const delta=desired-st.y;
+     const nextY=motion&&near&&Math.abs(delta)>.075?st.y+delta*ease:desired;
+     if(Math.abs(nextY-st.y)>.001){
+       st.y=nextY;
+       st.el.style.setProperty('--quest-lift',nextY.toFixed(3)+'px');
+       if(st.el.classList.contains('card'))st.el.style.setProperty('--doodle-tilt',(nextY*.11).toFixed(3)+'deg');
      }
-     if(!motion)el.classList.remove('quest-arrived');
-     if(el.classList.contains('card')){
-       el.style.setProperty('--doodle-lift',(amount*-.65).toFixed(2)+'px');
-       el.style.setProperty('--doodle-tilt',(motion&&near?amount*.15:0).toFixed(2)+'deg');
+     if(motion&&near&&Math.abs(desired-st.y)>.075)unsettled=true;
+     if(motion&&!st.arrived&&top<vh*.85&&bottom>0){
+       st.arrived=true;
+       if(st.el.classList.contains('step')){
+         st.el.classList.add('quest-arrived');
+         st.el.addEventListener('animationend',()=>st.el.classList.remove('quest-arrived'),{once:true});
+       }
      }
    });
+   if(unsettled)raf=requestAnimationFrame(tick);
  }
- function schedule(){if(!scheduled){scheduled=true;requestAnimationFrame(refresh);}}
- refresh();
  window.addEventListener('scroll',schedule,{passive:true});
- window.addEventListener('resize',schedule,{passive:true});
- window.addEventListener('pageshow',schedule);
- if(reduced.addEventListener)reduced.addEventListener('change',schedule);
+ window.addEventListener('resize',layoutChanged,{passive:true});
+ window.addEventListener('pageshow',layoutChanged);
+ window.addEventListener('load',layoutChanged,true);
+ document.addEventListener('toggle',layoutChanged,true);
+ if(typeof ResizeObserver==='function'){const observer=new ResizeObserver(layoutChanged);observer.observe(document.querySelector('main'));}
+ if(reduced.addEventListener)reduced.addEventListener('change',layoutChanged);
+ schedule();
 })();
 </script>
 </body></html>
