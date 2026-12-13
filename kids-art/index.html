@@ -44,6 +44,33 @@
 .price-crayon{position:absolute;z-index:0;display:block;top:.48rem;right:.6rem;width:clamp(125px,48%,205px);height:auto;opacity:.88;pointer-events:none;user-select:none;-webkit-mask-image:linear-gradient(to right,rgba(0,0,0,.16),rgba(0,0,0,.5) 30%,#000 59%);mask-image:linear-gradient(to right,rgba(0,0,0,.16),rgba(0,0,0,.5) 30%,#000 59%)}
 .price-grid .card:nth-child(2) .price-crayon{top:1.05rem}
 @media(max-width:360px){.price-crayon{right:.26rem;opacity:.82}.price-card-copy h3{font-size:1.01rem}.price-card-copy .price small{font-size:.77rem}}
+
+/* Quest motion: content is visible by default, even without JavaScript. */
+html{scroll-padding-top:4.1rem}
+.quest-map{position:sticky;top:0;z-index:4;background:var(--night);color:#fff3d1;border-block:2px solid var(--frame);box-shadow:0 3px 0 #39293820}
+.quest-map .wrap{display:flex;align-items:center;gap:clamp(.35rem,1.2vw,.85rem);padding-block:.38rem}
+.quest-map-label{flex:none;font-size:.68rem;font-weight:900;letter-spacing:.045em;color:var(--coin)}
+.quest-map ol{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.25rem;list-style:none;margin:0;padding:0;flex:1;min-width:0}
+.quest-map a{display:flex;justify-content:center;align-items:center;gap:.25rem;min-height:32px;font-size:clamp(.72rem,2.5vw,.89rem);font-weight:850;text-decoration:none;color:#fff3d1;border:1px solid #77635e;background:#393849;white-space:nowrap}
+.quest-map a b{font-variant-numeric:tabular-nums;color:#f4d287;font-size:.75em}
+.quest-map a[aria-current=location]{background:var(--coin);border-color:var(--coin);color:var(--night);box-shadow:2px 2px 0 #131521}
+.quest-map a[aria-current=location] b{color:var(--wine)}
+.quest-map a.is-passed:not([aria-current]){border-color:#bd8e43}
+.quest-map a:focus-visible{outline-color:#fff3d1}
+.quest-meter{height:3px;background:#413a4a;overflow:hidden}
+.quest-meter>span{display:block;width:100%;height:100%;background:var(--coin);transform:scaleX(var(--quest-progress,0));transform-origin:left center}
+@media(max-width:480px){.quest-map .wrap{width:calc(100% - 1rem);gap:.3rem;padding-block:.3rem}.quest-map-label{display:none}.quest-map a{min-height:32px;gap:.2rem}}
+@media(min-width:761px){.quest-map .wrap{padding-block:.47rem}.quest-map a{min-height:34px}}
+.quest-motion [data-quest-card]{transform:translate3d(0,var(--quest-lift,0px),0);transition:box-shadow .25s ease}
+.quest-motion [data-quest-card].quest-near{box-shadow:5px 6px 0 var(--frame)}
+.quest-motion [data-quest-card]:focus-within{transform:none}
+.quest-motion .quest-arrived{animation:quest-land .48s cubic-bezier(.2,.75,.25,1) both}
+@keyframes quest-land{0%{scale:.98;opacity:.91}64%{scale:1.009;opacity:1}100%{scale:1;opacity:1}}
+.quest-motion .step.quest-arrived .num{animation:quest-coin .55s ease-out both}
+@keyframes quest-coin{0%,100%{transform:translateY(0)}38%{transform:translateY(-6px) rotate(-5deg)}68%{transform:translateY(1px)}}
+.quest-motion .price-crayon{transform:translateY(var(--doodle-lift,0px)) rotate(var(--doodle-tilt,0deg));transform-origin:center}
+@media(prefers-reduced-motion:reduce){.quest-motion [data-quest-card],.quest-motion .price-crayon{transform:none!important;transition:none!important;animation:none!important}.quest-motion .step .num{animation:none!important}}
+
 </style>
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-4KWF3PDPEV"></script>
 <script>window.dataLayer=window.dataLayer||[];function gtag(){window.dataLayer.push(arguments)}gtag('js',new Date());gtag('config','G-4KWF3PDPEV');</script>
@@ -87,6 +114,14 @@
    </div>
   </div>
  </section>
+ <nav class="quest-map" aria-label="クエストの進行">
+  <div class="wrap"><span class="quest-map-label" aria-hidden="true">◇ QUEST MAP</span><ol>
+   <li><a href="#hero-title" aria-current="location"><b>01</b>スタート</a></li>
+   <li><a href="#price"><b>02</b>料金</a></li>
+   <li><a href="#process"><b>03</b>作り方</a></li>
+   <li><a href="#line-title"><b>04</b>LINE相談</a></li>
+  </ol></div><div class="quest-meter" aria-hidden="true"><span></span></div>
+ </nav>
  <section class="wrap guides" aria-labelledby="guide-title">
   <h2 id="guide-title" class="guide-kicker">クエストの案内役</h2>
   <div class="party">
@@ -154,6 +189,60 @@
  window.addEventListener('scroll',schedule,{passive:true});
  window.addEventListener('resize',schedule);
  window.addEventListener('pageshow',schedule);
+})();
+</script>
+
+<script>
+(function(){
+ const root=document.documentElement;
+ const map=document.querySelector('.quest-map');
+ if(!map)return;
+ const links=Array.from(map.querySelectorAll('a'));
+ const targets=links.map(a=>document.querySelector(a.getAttribute('href')));
+ const cards=Array.from(document.querySelectorAll('.guides .spritecard,.price-grid .card,.steps .step,.guide-inline,.scene figure'));
+ const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+ const states=new WeakMap();
+ cards.forEach((el,i)=>{el.setAttribute('data-quest-card','');states.set(el,{offset:0,arrived:false,index:i});});
+ root.classList.add('quest-motion');
+ let active=-1,scheduled=false;
+ function refresh(){
+   scheduled=false;
+   const vh=window.innerHeight||root.clientHeight;
+   const max=Math.max(1,root.scrollHeight-vh);
+   map.style.setProperty('--quest-progress',String(Math.min(1,Math.max(0,window.scrollY/max))));
+   let stage=0;
+   targets.forEach((el,i)=>{if(el&&el.getBoundingClientRect().top<vh*.43)stage=i;});
+   if(window.scrollY>=max-4)stage=links.length-1;
+   if(stage!==active){
+     links.forEach((a,i)=>{a.classList.toggle('is-passed',i<stage);if(i===stage)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');});
+     active=stage;
+   }
+   // Modest motion linked directly to the scroll position; never hide readable content.
+   cards.forEach(el=>{
+     const st=states.get(el),r=el.getBoundingClientRect(),center=r.top-st.offset+r.height/2;
+     const near=r.top<vh*.92&&r.bottom>0;
+     const motion=!reduced.matches;
+     const amount=motion&&near?Math.max(-8,Math.min(10,(center-vh*.55)*.032)):0;
+     el.style.setProperty('--quest-lift',amount.toFixed(2)+'px');
+     st.offset=amount;
+     el.classList.toggle('quest-near',near&&motion);
+     if(motion&&near&&!st.arrived){
+       st.arrived=true;el.classList.add('quest-arrived');
+       el.addEventListener('animationend',e=>{if(e.target===el)el.classList.remove('quest-arrived');},{once:true});
+     }
+     if(!motion)el.classList.remove('quest-arrived');
+     if(el.classList.contains('card')){
+       el.style.setProperty('--doodle-lift',(amount*-.65).toFixed(2)+'px');
+       el.style.setProperty('--doodle-tilt',(motion&&near?amount*.15:0).toFixed(2)+'deg');
+     }
+   });
+ }
+ function schedule(){if(!scheduled){scheduled=true;requestAnimationFrame(refresh);}}
+ refresh();
+ window.addEventListener('scroll',schedule,{passive:true});
+ window.addEventListener('resize',schedule,{passive:true});
+ window.addEventListener('pageshow',schedule);
+ if(reduced.addEventListener)reduced.addEventListener('change',schedule);
 })();
 </script>
 </body></html>
