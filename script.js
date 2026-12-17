@@ -311,7 +311,7 @@ const trackLineClick = (link) => {
 };
 
 document.addEventListener('click', (event) => {
-  const clicked = event.target.closest('a[href^="https://lin.ee/"]');
+  const clicked = event.target.closest('a[href^="https://lin.ee/"], a[data-line-placement="hero"][href^="https://line.me/R/oaMessage/"]');
   if (!clicked) return;
   trackLineClick(clicked);
 }, { capture: true });
